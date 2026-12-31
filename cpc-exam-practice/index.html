@@ -58,13 +58,30 @@
     const isChoice=q=>q.missing?q.sectionType==='choice':q.options&&Object.keys(q.options).length>0;
     const answerKey=q=>String(q.answer??'').trim().toUpperCase();
     const expected=q=>q.answer_text??q.answer??'';
-    const norm=s=>String(s??'').normalize('NFKC').toLowerCase().replace(/[\s\u3000，。；、：:.,;!?！？「」『』【】()（）［］《》\-—＿_]/g,'');
+    const canonical=s=>String(s??'').normalize('NFKC').toLowerCase().trim().replace(/[\u2212\u2012\u2013]/g,'-');
+    const normText=s=>canonical(s).replace(/[\s\u3000，。；、：:.,;!?！？「」『』【】()（）［］《》\-—＿_]/g,'');
+    const compact=s=>canonical(s).replace(/\s/g,'');
+    const numberWithUnit=s=>{
+      const match=canonical(s).match(/^([+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?)(?:\s*([a-z%µμω°]+))?$/i);
+      if(!match)return null;
+      const value=Number(match[1]);
+      return Number.isFinite(value)?{value,unit:match[2]||''}:null;
+    };
     function isCorrect(q,val){
       if(val===undefined||val===null||String(val).trim()==='')return false;
       if(isChoice(q))return String(val).toUpperCase()===answerKey(q);
-      const accepted=[q.answer_text,q.answer,...(q.accepted_answers||[])].filter(x=>x!==undefined&&x!==null).map(norm);
-      const v=norm(val); if(accepted.includes(v))return true;
-      const n=Number(v), candidates=accepted.map(Number).filter(Number.isFinite);return Number.isFinite(n)&&candidates.some(x=>Math.abs(n-x)<1e-9);
+      const accepted=[q.answer_text,q.answer,...(q.accepted_answers||[])].filter(x=>x!==undefined&&x!==null&&String(x).trim()!=='');
+      const input=canonical(val);
+      if(input==='')return false;
+      const bitString=/XOR/i.test(q.stem||'');
+      return accepted.some(a=>{
+        if(canonical(a)===input)return true;
+        if(bitString&&/^[01]+$/.test(compact(a)))return false;
+        const x=numberWithUnit(input),y=numberWithUnit(a);
+        if(x&&y)return x.unit===y.unit&&x.value===y.value;
+        if(x||y||/\d/.test(input)||/\d/.test(canonical(a)))return compact(a)===compact(input)&&!x&&!y;
+        return normText(input)!==''&&normText(input)===normText(a);
+      });
     }
     function viewHome(){
       state.exam=null; state.submitted=false;
